@@ -22,7 +22,7 @@ export default async function Complaints({
 }: {
   searchParams: Promise<{ order?: string; type?: string }>;
 }) {
-  const user = await requirePage("complaint:own");
+  const user = await requirePage("complaint:own", "/account/complaints");
   const params = await searchParams;
   // the photo notice says how long they're kept: the cleanup job's own setting
   const evidenceDays = getEnv().EVIDENCE_RETENTION_DAYS;

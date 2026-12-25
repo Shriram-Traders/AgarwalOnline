@@ -62,11 +62,18 @@ export function Modal({
       }
     };
     document.addEventListener("keydown", onKeyDown);
+    // Android's Back button or gesture closes the popup instead of leaving the page, as it does for a
+    // native <dialog> (Chrome 120+, so the installed app; elsewhere Back still goes back a page).
+    // Escape stays with the handler above: it cancels the key, so no second close comes from here.
+    const Watcher = (window as { CloseWatcher?: new () => { onclose: (() => void) | null; destroy(): void } }).CloseWatcher;
+    const watcher = Watcher ? new Watcher() : null;
+    if (watcher) watcher.onclose = () => close.current();
     // the page behind shouldn't scroll under a finger that is scrolling the popup
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKeyDown);
+      watcher?.destroy();
       document.body.style.overflow = overflow;
       opener?.focus?.();
     };

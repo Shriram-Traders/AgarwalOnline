@@ -10,7 +10,7 @@ import { MarkRead } from "@/components/mark-read";
 export const metadata = { title: "Notifications", robots: { index: false } };
 
 export default async function NotificationsPage() {
-  const user = await requirePage("profile:own");
+  const user = await requirePage("profile:own", "/account/notifications");
   const notifications = await Notification.find({ userId: user.id, quiet: { $ne: true } })
     .sort({ createdAt: -1 })
     .limit(100);

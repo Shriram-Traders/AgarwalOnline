@@ -20,9 +20,9 @@ export default async function Conversation({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const current = await requirePage("chat:own");
-  const user = await chatIdentity(current.id);
   const { id } = await params;
+  const current = await requirePage("chat:own", `/account/support/${id}`);
+  const user = await chatIdentity(current.id);
   let conversation;
   try {
     conversation = await authorizeConversation(user, id);

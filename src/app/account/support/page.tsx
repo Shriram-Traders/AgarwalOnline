@@ -11,7 +11,7 @@ import { conversationAction } from "@/lib/chat/actions";
 import { displayStatus } from "@/lib/display";
 export const metadata = { title: "Talk to the store", robots: { index: false } };
 export default async function Support() {
-  const user = await requirePage("chat:own");
+  const user = await requirePage("chat:own", "/account/support");
   const conversations = await ChatConversation.find({ customerId: user.id })
     .sort({ updatedAt: -1 })
     .limit(50);

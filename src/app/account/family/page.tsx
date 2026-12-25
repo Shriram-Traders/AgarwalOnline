@@ -130,7 +130,7 @@ function KitBlock({ child, info, mr }: { child: Child; info?: KitInfo; mr: boole
 
 /** The family hub: people and kids first, then what the family spent here. */
 export default async function FamilyPage() {
-  const user = await requirePage("order:own");
+  const user = await requirePage("order:own", "/account/family");
   const locale = await currentLocale();
   const mr = locale === "mr";
   const t = (en: string, marathi: string) => (mr ? marathi : en);

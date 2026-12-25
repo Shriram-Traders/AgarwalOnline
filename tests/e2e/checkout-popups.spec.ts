@@ -90,6 +90,22 @@ test("a new shopper signs up and adds an address from checkout popups, then uses
   page,
 }) => {
   test.slow();
+  // keep each CloseWatcher a popup makes, so a test can send it Android's Back (requestClose)
+  await page.addInitScript(() => {
+    const w = window as unknown as { CloseWatcher?: new () => object; closeWatchers: { requestClose(): void }[] };
+    const Native = w.CloseWatcher;
+    w.closeWatchers = [];
+    if (Native)
+      w.CloseWatcher = class extends Native {
+        constructor() {
+          super();
+          w.closeWatchers.push(this as unknown as { requestClose(): void });
+        }
+      };
+  });
+  // an account page (the app's "My orders" shortcut) asks a guest to sign in and comes back to it
+  await page.goto("/account/orders");
+  await expect(page).toHaveURL("/login?then=%2Faccount%2Forders");
   // a guest fills the basket
   await page.goto("/products/fictional-gel-pen");
   await page.getByRole("button", { name: "Add to basket" }).click();
@@ -113,6 +129,16 @@ test("a new shopper signs up and adds an address from checkout popups, then uses
   await expect(coupons).not.toContainText("FRIEND5");
   await shot(page, "basket-coupons");
   await coupons.getByRole("button", { name: "Close" }).click();
+  await expect(coupons).toBeHidden();
+  // in the Android app, Back closes the popup and stays on the basket
+  await preview.click();
+  await expect(coupons).toBeVisible();
+  await page.evaluate(() => (window as unknown as { closeWatchers: { requestClose(): void }[] }).closeWatchers.at(-1)?.requestClose());
+  await expect(coupons).toBeHidden();
+  await expect(page).toHaveURL("/cart");
+  // and Escape still closes it, once
+  await preview.click();
+  await page.keyboard.press("Escape");
   await expect(coupons).toBeHidden();
 
   // checking out without an account asks to sign in or join, right there

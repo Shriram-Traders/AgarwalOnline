@@ -84,8 +84,8 @@ export default async function OrderDetail({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const user = await requirePage("order:own");
   const { id } = await params;
+  const user = await requirePage("order:own", `/account/orders/${id}`);
   if (!objectId.safeParse(id).success) notFound();
   const o = await Order.findOne({ _id: id, customerId: user.id, ...shopperSees() });
   if (!o) notFound();

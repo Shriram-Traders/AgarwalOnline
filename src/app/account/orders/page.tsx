@@ -6,7 +6,7 @@ import { shopperSees } from "@/lib/commerce/incognito";
 import { OrderHistory } from "@/components/order-history";
 export const metadata = { title: "Your orders", robots: { index: false } };
 export default async function Orders() {
-  const user = await requirePage("order:own");
+  const user = await requirePage("order:own", "/account/orders");
   const orders = await Order.find({ customerId: user.id, ...shopperSees() })
     .sort({ createdAt: -1 })
     .limit(100);

@@ -16,7 +16,7 @@ export default async function Addresses({
 }: {
   searchParams: Promise<{ verify?: string }>;
 }) {
-  const user = await requirePage("order:own");
+  const user = await requirePage("order:own", "/account/addresses");
   const addresses = await Address.find({ customerId: user.id }).sort({ isDefault: -1, createdAt: -1 });
   // after "Also use this number to sign in": the code went to the newest address's number
   const newest = await Address.findOne({ customerId: user.id }).sort({ createdAt: -1 }).select("phone");

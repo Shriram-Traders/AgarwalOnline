@@ -44,7 +44,7 @@ export default async function Account({
 }: {
   searchParams: Promise<{ google?: string; error?: string; connect?: string; welcome?: string; phone?: string; email?: string }>;
 }) {
-  const user = await requirePage("profile:own");
+  const user = await requirePage("profile:own", "/account");
   const query = await searchParams;
   const home = staffHome(user.roles);
   const locale = await currentLocale();

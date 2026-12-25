@@ -22,8 +22,9 @@ export const metadata = { title: "Board", robots: { index: false } };
 
 /** A board: saved things as photo tiles, who is on it, and one button to buy the lot. */
 export default async function BoardPage({ params }: { params: Promise<{ id: string }> }) {
-  const user = await requirePage("cart:own");
-  const list = await memberList(user.id, (await params).id);
+  const asked = (await params).id;
+  const user = await requirePage("cart:own", `/account/lists/${asked}`);
+  const list = await memberList(user.id, asked);
   if (!list) notFound();
   if (list.kind !== "board") redirect(`/cart?basket=${list._id}`);
   const locale = await currentLocale();
