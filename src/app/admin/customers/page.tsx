@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DataTable } from "@/components/data-table";
+import { ShowMore, rowsShown } from "@/components/show-more";
 import { EmptyState } from "@/components/empty-state";
 import { formatPrice } from "@/lib/display";
 import { UsersRound } from "lucide-react";
@@ -15,10 +16,11 @@ export const metadata = { title: "Customers", robots: { index: false } };
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; show?: string }>;
 }) {
   await requirePage("order:manage");
-  const { q = "" } = await searchParams;
+  const params = await searchParams;
+  const { q = "" } = params;
   const term = q.trim().slice(0, 80);
   const customers = await User.find({
     roles: "customer",
@@ -32,17 +34,20 @@ export default async function CustomersPage({
       : {}),
   })
     .sort({ createdAt: -1 })
-    .limit(100)
-    .select("name phone active createdAt");
+    .select("name phone")
+    .lean();
   const ids = customers.map((customer) => customer._id);
   const [orders, addresses] = await Promise.all([
     Order.find({ customerId: { $in: ids } })
       .select("customerId number totalPaise paymentStatus createdAt")
-      .sort({ createdAt: -1 }),
-    Address.find({ customerId: { $in: ids } }).select("customerId"),
+      .sort({ createdAt: -1 })
+      .lean(),
+    Address.find({ customerId: { $in: ids } }).select("customerId").lean(),
   ]);
-  const ordersFor = (id: unknown) =>
-    orders.filter((order) => String(order.customerId) === String(id));
+  const ordersBy = Map.groupBy(orders, (order) => String(order.customerId));
+  const addressesBy = Map.groupBy(addresses, (address) => String(address.customerId));
+  const ordersFor = (id: unknown) => ordersBy.get(String(id)) ?? [];
+  const page = customers.slice(0, rowsShown(params.show));
   return (
     <section className="page-container">
       <PageHeading
@@ -58,15 +63,23 @@ export default async function CustomersPage({
       </FilterBar>
       <p className="results-line" role="status">
         <span>
-          <strong>{customers.length}</strong> {customers.length === 1 ? "customer" : "customers"}
+          {customers.length > page.length ? (
+            <>
+              Showing <strong>{page.length}</strong> of {customers.length} customers
+            </>
+          ) : (
+            <>
+              <strong>{customers.length}</strong> {customers.length === 1 ? "customer" : "customers"}
+            </>
+          )}
           {term ? ` matching “${term}”` : ", newest first"}
-          {customers.length === 100 ? " (the first 100)" : ""}
         </span>
       </p>
       <DataTable
         caption="Customers with order counts, paid value, saved addresses and their latest order"
         exportName="Customers"
-        rows={customers}
+        rows={page}
+        exportRows={customers}
         rowKey={(customer) => String(customer._id)}
         columns={[
           {
@@ -106,10 +119,7 @@ export default async function CustomersPage({
           {
             header: "Addresses",
             numeric: true,
-            cell: (customer) =>
-              addresses.filter(
-                (address) => String(address.customerId) === String(customer._id),
-              ).length,
+            cell: (customer) => addressesBy.get(String(customer._id))?.length ?? 0,
           },
           {
             header: "Last order",
@@ -131,6 +141,7 @@ export default async function CustomersPage({
           />
         }
       />
+      <ShowMore path="/admin/customers" params={params} shown={page.length} total={customers.length} />
     </section>
   );
 }

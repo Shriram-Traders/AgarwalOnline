@@ -4,6 +4,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeading } from "@/components/page-heading";
 import { FilterBar } from "@/components/filter-bar";
 import { DataTable } from "@/components/data-table";
+import { ShowMore, rowsShown } from "@/components/show-more";
 import { StatusPill } from "@/components/status-pill";
 import { When } from "@/components/when";
 import { requirePage } from "@/lib/auth/session";
@@ -16,7 +17,7 @@ export const metadata = { title: "Support chats", robots: { index: false } };
 export default async function SupportQueue({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; status?: string }>;
+  searchParams: Promise<{ q?: string; status?: string; show?: string }>;
 }) {
   const current = await requirePage("chat:support");
   const user = await chatIdentity(current.id);
@@ -29,9 +30,10 @@ export default async function SupportQueue({
     ...(term ? { title: new RegExp(escapeRegex(term), "i") } : {}),
   })
     .sort({ updatedAt: -1 })
-    .limit(100);
+    .lean();
   const unreadBy = await unreadCounts(user.id, conversations.map((conversation) => conversation._id), { internal: true });
   const rows = conversations.map((conversation) => ({ conversation, unread: unreadBy.get(String(conversation._id)) ?? 0 }));
+  const page = rows.slice(0, rowsShown(params.show));
   const filtered = Boolean(view || term);
   const waiting = rows.filter(({ conversation }) => conversation.status === "waiting-support").length;
   return (
@@ -60,13 +62,22 @@ export default async function SupportQueue({
       </FilterBar>
       <p className="results-line" role="status">
         <span>
-          <strong>{rows.length}</strong> {rows.length === 1 ? "conversation" : "conversations"}
+          {rows.length > page.length ? (
+            <>
+              Showing <strong>{page.length}</strong> of {rows.length} conversations
+            </>
+          ) : (
+            <>
+              <strong>{rows.length}</strong> {rows.length === 1 ? "conversation" : "conversations"}
+            </>
+          )}
           {waiting > 0 && ` · ${waiting} waiting for us`}
         </span>
       </p>
       <DataTable
         caption="Support conversations with their status, unread messages, who has them and the last activity"
-        rows={rows}
+        rows={page}
+        exportRows={rows}
         rowKey={({ conversation }) => String(conversation._id)}
         columns={[
           {
@@ -114,6 +125,7 @@ export default async function SupportQueue({
           />
         }
       />
+      <ShowMore path="/admin/support" params={params} shown={page.length} total={rows.length} />
     </section>
   );
 }

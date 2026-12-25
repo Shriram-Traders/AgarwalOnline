@@ -9,6 +9,7 @@ import { ActionForm } from "@/components/action-form";
 import { PageHeading } from "@/components/page-heading";
 import { FilterBar } from "@/components/filter-bar";
 import { DataTable } from "@/components/data-table";
+import { ShowMore, rowsShown } from "@/components/show-more";
 import { EmptyState } from "@/components/empty-state";
 import { When } from "@/components/when";
 import { Stars } from "@/components/stars";
@@ -17,22 +18,25 @@ export const metadata = { title: "Reviews", robots: { index: false } };
 export default async function ReviewModerationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; q?: string; rating?: string }>;
+  searchParams: Promise<{ view?: string; q?: string; rating?: string; show?: string }>;
 }) {
   await requirePage("review:moderate");
   const params = await searchParams;
-  const reports = await ReviewReport.find({ status: "open" }).sort({ createdAt: -1 }).limit(100);
-  const reviews = await ProductReview.find({ _id: { $in: reports.map((report) => report.reviewId) } });
+  const reports = await ReviewReport.find({ status: "open" }).sort({ createdAt: -1 }).lean();
+  const reviews = await ProductReview.find({ _id: { $in: reports.map((report) => report.reviewId) } }).lean();
   const [products, customers] = await Promise.all([
-    Product.find({ _id: { $in: reviews.map((review) => review.productId) } }).select("name"),
-    User.find({ _id: { $in: reviews.map((review) => review.customerId) } }).select("name"),
+    Product.find({ _id: { $in: reviews.map((review) => review.productId) } }).select("name").lean(),
+    User.find({ _id: { $in: reviews.map((review) => review.customerId) } }).select("name").lean(),
   ]);
+  const reviewBy = new Map(reviews.map((item) => [String(item._id), item]));
+  const productBy = new Map(products.map((item) => [String(item._id), item]));
+  const customerBy = new Map(customers.map((item) => [String(item._id), item]));
   const rows = reports
     .map((report) => {
-      const review = reviews.find((item) => String(item._id) === String(report.reviewId));
+      const review = reviewBy.get(String(report.reviewId));
       if (!review) return null;
-      const product = products.find((item) => String(item._id) === String(review.productId));
-      const customer = customers.find((item) => String(item._id) === String(review.customerId));
+      const product = productBy.get(String(review.productId));
+      const customer = customerBy.get(String(review.customerId));
       return {
         id: String(report._id),
         report,
@@ -49,10 +53,11 @@ export default async function ReviewModerationPage({
       (!q || [row.product, row.review.title ?? "", row.review.body ?? "", row.customer].some((text) => text.toLowerCase().includes(q))) &&
       (!rating || row.review.rating === rating),
   );
+  const page = shown.slice(0, rowsShown(params.show));
   const filtered = Boolean(q || rating);
   const viewing = params.view && mongoose.isValidObjectId(params.view) ? rows.find((row) => row.id === params.view) : undefined;
   const keep = new URLSearchParams(
-    Object.entries({ q: params.q?.trim(), rating: rating ? String(rating) : "" }).filter((entry): entry is [string, string] => Boolean(entry[1])),
+    Object.entries({ q: params.q?.trim(), rating: rating ? String(rating) : "", show: params.show }).filter((entry): entry is [string, string] => Boolean(entry[1])),
   );
   const listHref = `/admin/reviews${keep.size ? `?${keep}` : ""}`;
   const viewHref = (id: string) => {
@@ -121,13 +126,22 @@ export default async function ReviewModerationPage({
       </FilterBar>
       <p className="results-line" role="status">
         <span>
-          <strong>{shown.length}</strong> {shown.length === 1 ? "review" : "reviews"} to check
-          {filtered ? ` of ${rows.length}` : ""}
+          {shown.length > page.length ? (
+            <>
+              Showing <strong>{page.length}</strong> of {shown.length} reviews to check
+            </>
+          ) : (
+            <>
+              <strong>{shown.length}</strong> {shown.length === 1 ? "review" : "reviews"} to check
+              {filtered ? ` of ${rows.length}` : ""}
+            </>
+          )}
         </span>
       </p>
       <DataTable
         caption="Reported reviews with their product, rating, reviewer and the reason given"
-        rows={shown}
+        rows={page}
+        exportRows={shown}
         rowKey={(row) => row.id}
         columns={[
           {
@@ -161,6 +175,7 @@ export default async function ReviewModerationPage({
           />
         }
       />
+      <ShowMore path="/admin/reviews" params={{ q: params.q, rating: params.rating }} shown={page.length} total={shown.length} />
     </section>
   );
 }

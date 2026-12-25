@@ -4,6 +4,9 @@ import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import { Category, InventoryItem, Product, ProductVariant, User } from "../../src/lib/db/models";
 import { ChatConversation } from "../../src/lib/chat/models";
+import { Complaint } from "../../src/lib/aftercare/models";
+import { Order } from "../../src/lib/commerce/models";
+import { ProductReview, ReviewReport } from "../../src/lib/reviews/models";
 
 // The staff workspace: its own header, the settings search, the grouped menu with counts and the phone tabs.
 const uri = "mongodb://127.0.0.1:27028/ags_test_e2e?replicaSet=ags-local";
@@ -90,6 +93,103 @@ test("a staff list answers as you type, with no button to press, and Clear empti
   await filters.getByRole("link", { name: "Clear" }).click();
   await expect(page).toHaveURL("/admin/products");
   await expect(filters.getByRole("textbox", { name: /^Search/ })).toHaveValue("");
+});
+
+test("the customer count is the real total past 100, and Show more reaches the rest", async ({ page }) => {
+  await User.deleteMany({ name: /^Crowd Shopper/ });
+  await User.insertMany(
+    Array.from({ length: 105 }, (_, i) => ({ name: `Crowd Shopper ${i}`, phone: String(9100000000 + i), email: `crowd-${i}@e2e.test`, roles: ["customer"] })),
+  );
+  try {
+    await signIn(page, OWNER);
+    await page.goto("/admin/customers");
+    // inside main: a hidden streamed copy of the page can linger beside it
+    const line = page.locator("main .results-line");
+    await expect(line).toContainText(`of ${await User.countDocuments({ roles: "customer" })} customers`);
+    await page.goto("/admin/customers?q=crowd+shopper");
+    await expect(line).toContainText("Showing 30 of 105 customers");
+    await expect(line).toBeVisible();
+    if (out) await page.screenshot({ path: `${out}/${test.info().project.name}_customers.png` });
+    await page.getByRole("link", { name: "Show 30 more (75 left)" }).click();
+    await expect(line).toContainText("Showing 60 of 105 customers");
+    await expect(page.locator(".data-table tbody tr")).toHaveCount(60);
+    if (out) {
+      await page.getByRole("link", { name: /^Show 30 more/ }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${out}/${test.info().project.name}_customers-more.png` });
+    }
+  } finally {
+    await User.deleteMany({ name: /^Crowd Shopper/ });
+  }
+});
+
+/** The list says `total`, a page of rows shows at first, and Show more adds the next ones. */
+async function countsAndShowsMore(page: Page, path: string, total: number, noun: string) {
+  await page.goto(path);
+  // inside main: a hidden streamed copy of the page can linger beside it
+  const line = page.locator("main .results-line");
+  await expect(line).toContainText(`Showing 30 of ${total} ${noun}`);
+  await expect(line).toBeVisible();
+  if (out) await page.screenshot({ path: `${out}/${test.info().project.name}_${noun.split(" ")[0]}.png` });
+  await page.getByRole("link", { name: `Show 30 more (${total - 30} left)` }).click();
+  await expect(line).toContainText(`Showing 60 of ${total} ${noun}`);
+  await expect(page.locator("main .data-table tbody tr")).toHaveCount(60);
+}
+
+test("Complaints counts every complaint, and an open one keeps the longer list", async ({ page }) => {
+  const orders = Array.from({ length: 205 }, (_, i) => ({ _id: new mongoose.Types.ObjectId(), number: `CROWD-${i}`, i }));
+  const orderIds = orders.map((order) => order._id);
+  const clear = async () => {
+    await Complaint.deleteMany({ description: "Crowd complaint" });
+    await Order.deleteMany({ number: /^CROWD-/ });
+  };
+  await clear();
+  try {
+    // straight into the collection: only the number matters here. 205 also passes the 200 orders a search once stopped at
+    await Order.collection.insertMany(orders.map(({ _id, number, i }) => ({ _id, number, customerId: _id, idempotencyKey: `crowd-${i}`, items: [], createdAt: new Date() })));
+    await Complaint.insertMany(orderIds.map((orderId) => ({ customerId: orderId, orderId, type: "other", description: "Crowd complaint" })));
+    await signIn(page, OWNER);
+    await countsAndShowsMore(page, "/admin/complaints?q=crowd-", 205, "complaints");
+    await page.locator("main .data-table tbody tr").nth(45).getByRole("link").first().click();
+    await expect(page.locator("#complaint")).toBeVisible();
+    await expect(page.locator("main .data-table tbody tr")).toHaveCount(60);
+  } finally {
+    await clear();
+  }
+});
+
+test("Support chats counts every conversation, and every one waiting", async ({ page }) => {
+  const title = "Crowd chat";
+  await ChatConversation.deleteMany({ title });
+  try {
+    await ChatConversation.insertMany(
+      Array.from({ length: 105 }, () => ({ customerId: new mongoose.Types.ObjectId(), title, status: "waiting-support" })),
+    );
+    await signIn(page, OWNER);
+    await countsAndShowsMore(page, "/admin/support?q=crowd+chat", 105, "conversations");
+    await expect(page.locator("main .results-line")).toContainText("105 waiting for us");
+  } finally {
+    await ChatConversation.deleteMany({ title });
+  }
+});
+
+test("Reviews counts every reported review", async ({ page }) => {
+  const clear = async () => {
+    await ReviewReport.deleteMany({ reason: "Crowd report" });
+    await ProductReview.deleteMany({ title: "Crowd review" });
+  };
+  await clear();
+  try {
+    const product = await Product.findOne({ slug: "ws-zebrafish-sharpener" });
+    const id = () => new mongoose.Types.ObjectId();
+    const reviews = await ProductReview.insertMany(
+      Array.from({ length: 105 }, () => ({ productId: product!._id, customerId: id(), verifiedOrderId: id(), rating: 2, title: "Crowd review" })),
+    );
+    await ReviewReport.insertMany(reviews.map((review) => ({ reviewId: review._id, reportedBy: id(), reason: "Crowd report" })));
+    await signIn(page, OWNER);
+    await countsAndShowsMore(page, "/admin/reviews?q=crowd+review", 105, "reviews to check");
+  } finally {
+    await clear();
+  }
 });
 
 test.describe("desktop", () => {

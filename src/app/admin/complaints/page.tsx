@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { PageHeading } from "@/components/page-heading";
 import { FilterBar } from "@/components/filter-bar";
 import { DataTable } from "@/components/data-table";
+import { ShowMore, rowsShown } from "@/components/show-more";
 import { StatusPill } from "@/components/status-pill";
 import { When } from "@/components/when";
 import Link from "next/link";
@@ -25,7 +26,7 @@ const STATUS = {
   rejected: { label: "Rejected", tone: "bad" },
 } as const;
 const TYPES = ["missing-item", "damaged-item", "wrong-item", "other"] as const;
-type Params = { view?: string; q?: string; status?: string; type?: string };
+type Params = { view?: string; q?: string; status?: string; type?: string; show?: string };
 
 export default async function Complaints({ searchParams }: { searchParams: Promise<Params> }) {
   const user = await requirePage("complaint:manage");
@@ -37,7 +38,7 @@ export default async function Complaints({ searchParams }: { searchParams: Promi
   const matching = term
     ? await Order.find({ number: new RegExp(escapeRegex(term), "i") })
         .select("_id")
-        .limit(200)
+        .lean()
     : null;
   const complaints = await Complaint.find({
     ...(status ? { status } : {}),
@@ -45,22 +46,24 @@ export default async function Complaints({ searchParams }: { searchParams: Promi
     ...(matching ? { orderId: { $in: matching.map((order) => order._id) } } : {}),
   })
     .sort({ createdAt: -1 })
-    .limit(100);
+    .lean();
+  const page = complaints.slice(0, rowsShown(params.show));
   const viewing =
     params.view && mongoose.isValidObjectId(params.view)
-      ? (complaints.find((c) => String(c._id) === params.view) ?? (await Complaint.findById(params.view)))
+      ? (complaints.find((c) => String(c._id) === params.view) ?? (await Complaint.findById(params.view).lean()))
       : null;
   const ids = [...complaints.map((c) => c._id), ...(viewing ? [viewing._id] : [])];
   const [returns, orders, evidence] = await Promise.all([
-    ReturnRequest.find({ complaintId: { $in: ids } }),
-    Order.find({ _id: { $in: [...complaints, ...(viewing ? [viewing] : [])].map((c) => c.orderId) } }).select("number"),
+    ReturnRequest.find({ complaintId: { $in: ids } }).lean(),
+    Order.find({ _id: { $in: [...complaints, ...(viewing ? [viewing] : [])].map((c) => c.orderId) } }).select("number").lean(),
     viewing ? UploadedEvidence.find({ complaintId: viewing._id }).sort({ createdAt: -1 }) : [],
   ]);
   const orderNumber = new Map(orders.map((order) => [String(order._id), order.number as string]));
-  const returnFor = (id: unknown) => returns.find((r) => String(r.complaintId) === String(id));
+  const returnBy = new Map(returns.map((r) => [String(r.complaintId), r]));
+  const returnFor = (id: unknown) => returnBy.get(String(id));
   const filtered = Boolean(term || status || type);
   const query = new URLSearchParams(
-    Object.entries({ q: term, status, type }).filter((entry): entry is [string, string] => Boolean(entry[1])),
+    Object.entries({ q: term, status, type, show: params.show }).filter((entry): entry is [string, string] => Boolean(entry[1])),
   ).toString();
   const listHref = `/admin/complaints${query ? `?${query}` : ""}`;
   const viewHref = (id: unknown) => {
@@ -201,7 +204,15 @@ export default async function Complaints({ searchParams }: { searchParams: Promi
       </FilterBar>
       <p className="results-line" role="status">
         <span>
-          <strong>{complaints.length}</strong> {complaints.length === 1 ? "complaint" : "complaints"}
+          {complaints.length > page.length ? (
+            <>
+              Showing <strong>{page.length}</strong> of {complaints.length} complaints
+            </>
+          ) : (
+            <>
+              <strong>{complaints.length}</strong> {complaints.length === 1 ? "complaint" : "complaints"}
+            </>
+          )}
           {filtered ? " match" : ", newest first"}
           {open > 0 && !filtered && ` · ${open} new`}
         </span>
@@ -209,7 +220,8 @@ export default async function Complaints({ searchParams }: { searchParams: Promi
       <DataTable
         caption="Complaints with their order, status, return and when they came in"
         exportName="Complaints"
-        rows={complaints}
+        rows={page}
+        exportRows={complaints}
         rowKey={(c) => String(c._id)}
         columns={[
           {
@@ -255,6 +267,7 @@ export default async function Complaints({ searchParams }: { searchParams: Promi
           />
         }
       />
+      <ShowMore path="/admin/complaints" params={{ q: term, status, type }} shown={page.length} total={complaints.length} />
     </section>
   );
 }
