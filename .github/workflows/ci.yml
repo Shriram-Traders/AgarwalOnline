@@ -2,8 +2,7 @@ name: CI
 
 on:
   push:
-    # hostinger: the branch staging deploys from until the move is finished
-    branches: [main, dev, hostinger]
+    branches: [main, dev]
   pull_request:
 
 permissions:

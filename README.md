@@ -291,8 +291,9 @@ GitHub Actions runs lint, the typecheck, and unit and integration tests against 
 
 | Branch | Purpose | Deploys to |
 |---|---|---|
-| `main` | Production. Only changes through a reviewed pull request from `dev`. | The live site |
-| `dev` | Day-to-day work. Feature branches start here and merge back here. | Vercel preview deployments |
+| `main` | Production. Only changes through a reviewed pull request from `dev`. | The live site: Coolify on the shop's own server builds every push |
+| `dev` | Day-to-day work. Feature branches start here and merge back here. | Nothing |
+| `vercel` | The code as it last ran on Vercel (15 December 2026), kept as the way back. | Nothing while the Vercel project is paused |
 
 1. Start from `dev`. For anything bigger than a small fix, create a feature branch from it.
 

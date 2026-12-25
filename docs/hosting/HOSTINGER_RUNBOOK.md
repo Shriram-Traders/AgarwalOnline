@@ -1,8 +1,8 @@
 # Running the shop on its own server (Hostinger KVM 4 + Coolify)
 
-Status, 14 December 2026: the code is ready on the `hostinger` branch and nothing is deployed. The live shop
-stays on Vercel + MongoDB Atlas + Cloudinary until the cutover (section 8), and Vercel stays paid for about a
-month after it as the way back.
+Status, 26 December 2026: the live shop has run here since the cutover on 15 December (section 8). Coolify builds
+`main`, and every push to it goes live in about three minutes. The code as it last ran on Vercel is kept on the
+`vercel` branch as the way back.
 
 Server: Hostinger KVM 4 (4 vCPU, 16 GB, 200 GB), Mumbai, `191.215.50.86`, Ubuntu 24.04, Coolify at
 `https://panel.agarwalonline.in`. Sign-in is by SSH key only (`~/.ssh/agarwal_vps` on the owner's Mac). The
@@ -37,7 +37,7 @@ Checked and left alone:
   as a Cloudflare address. That is a proxy setting, not code.
 - **`waitUntil`** from `@vercel/functions` does nothing off Vercel. The server process stays alive anyway, so the
   background work still finishes.
-- **Vercel's files** (`vercel.json`, `@sparticuz/chromium`) stay, so `main` still deploys to Vercel until cutover.
+- **Vercel's files** (`vercel.json`, `@sparticuz/chromium`) stay, for the way back; the server ignores them.
 - **Atlas Search**: leave `ATLAS_SEARCH_ENABLED` unset. The built-in search answers, as it already does in the
   browser.
 
@@ -106,7 +106,7 @@ volumes:
 ## 4. The app (Coolify)
 
 1. Coolify → Agarwal Online → production → **+ New → Git Repository (with GitHub App)** → the GitHub App →
-   `AgarwalOnline` → branch **`hostinger`** → Build Pack **Dockerfile** → **Continue**.
+   `AgarwalOnline` → branch **`main`** → Build Pack **Dockerfile** → **Continue**.
 2. **General**: Domains `https://staging.agarwalonline.in`, Ports Exposes `3000`. **Save**.
 3. **Environment Variables**: the table below. *Developer view* takes them all at once as `NAME=value` lines.
    On `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` tick **Available at Buildtime** (older Coolify calls it *Build
@@ -119,7 +119,7 @@ volumes:
 6. **Advanced**: tick **Include Source Commit in Build** (it becomes the deployment id, so a page left open across
    a deploy reloads instead of failing).
 7. **Deploy**. The first build takes about three minutes (**Deployments** shows the log). It's done when the app
-   shows *Running (healthy)*. Every push to `hostinger` deploys again by itself.
+   shows *Running (healthy)*. Every push to `main` deploys again by itself.
 
 ### Environment variables
 
