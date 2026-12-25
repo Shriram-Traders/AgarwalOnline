@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { beforeAll, afterAll, describe, it, expect, vi } from "vitest";
 
 // needs no database, unlike tests/shop-cache.integration.test.ts
@@ -69,6 +72,29 @@ describe("shop cache past its minute", () => {
     expect(await shared("flaky", async () => "second")).toBe("first");
     await landed();
     expect(await shared("flaky", async () => "third")).toBe("second");
+  });
+
+  it("keeps the answer but not the page request that loaded it", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const requests = new AsyncLocalStorage<object>();
+    /** One page view: a request of its own, gone once the page is done. */
+    const visit = async (seconds: number) => {
+      const request = { id: seconds };
+      expect(await requests.run(request, () => shared("page", async () => ({ rows: 1 })))).toEqual({ rows: 1 });
+      return new WeakRef(request);
+    };
+    const first = await visit(0);
+    after(90);
+    // this one shows the old copy and starts the read behind the page
+    const second = await visit(90);
+    for (let i = 0; i < 5; i++) {
+      await landed();
+      gc();
+    }
+    expect(first.deref()).toBeUndefined();
+    expect(second.deref()).toBeUndefined();
+    expect(await shared("page", async () => ({ rows: 2 }))).toEqual({ rows: 1 });
   });
 });
 

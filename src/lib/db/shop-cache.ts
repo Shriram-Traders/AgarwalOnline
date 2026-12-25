@@ -21,7 +21,10 @@ import { bsonBytes, perf } from "../perf";
 const SECONDS = Number(process.env.SHOP_CACHE_SECONDS ?? 60);
 const STALE_SECONDS = SECONDS * 5;
 
-type Entry = { at: number; value: Promise<unknown>; next?: Entry; pending?: boolean };
+// `value` is there only while the read is on its way; after that only the answer itself is kept. A promise
+// remembers the request it was made in, so keeping it kept every finished page (and its copy of the
+// catalogue) in memory for as long as its answer: the live server grew to 3.9 GB (December 2026).
+type Entry = { at: number; value?: Promise<unknown>; data?: unknown; next?: Entry };
 // on globalThis, like the database client: a dev hot reload keeps one cache that the schemas' hooks empty
 const globalCache = globalThis as typeof globalThis & { shopCache?: { entries: Map<string, Entry>; changedAt: number } };
 const shop = (globalCache.shopCache ??= { entries: new Map(), changedAt: 0 });
@@ -41,59 +44,62 @@ export function shared<T>(key: string, load: () => Promise<T>, seconds = SECONDS
   // who asks meanwhile waits for that one. Without this, a slow database (a throttled link, a cold
   // connection) made every page that arrived past the key's time start a read of its own. Off when the
   // cache is off (the tests write to the database behind its back).
-  if (SECONDS > 0 && hit?.pending) {
+  if (SECONDS > 0 && hit?.value) {
     perf.cache(key, "hit");
     return hit.value as Promise<T>;
   }
   if (hit && age < life) {
     perf.cache(key, "hit");
-    return hit.value as Promise<T>;
+    return Promise.resolve(hit.data as T);
   }
   // the oldest copy this page may be shown while a fresh read goes on behind it
   // (none when the cache is switched off, as in the tests)
   const oldest = SECONDS === 0 ? 0 : (staleUpTo ?? (seconds >= SECONDS ? life + STALE_SECONDS : 0));
-  const read = (): Entry => {
+  const read = () => {
     // counted for the `perf.minute` line: how often this copy reads each kind of data again, how long
     // it takes and how many bytes come back (before compression)
     const started = performance.now();
-    const entry: Entry = {
-      at: now,
-      value: load()
-        .then(freeze)
-        .then((value) => {
-          perf.cacheRead(key, performance.now() - started, bsonBytes((doc) => mongoose.mongo.BSON.calculateObjectSize(doc), value));
-          return value;
-        }),
-    };
-    // a failed read isn't kept: the next page tries again
-    entry.value.catch(() => shop.entries.get(key) === entry && shop.entries.delete(key));
-    entry.pending = true;
-    const settled = () => {
-      entry.pending = false;
-    };
-    entry.value.then(settled, settled);
-    return entry;
+    const value = load()
+      .then(freeze)
+      .then((value) => {
+        perf.cacheRead(key, performance.now() - started, bsonBytes((doc) => mongoose.mongo.BSON.calculateObjectSize(doc), value));
+        return value;
+      });
+    const entry: Entry = { at: now, value };
+    value.then(
+      (data) => {
+        entry.data = data;
+        entry.value = undefined;
+      },
+      () => {
+        entry.value = undefined;
+        // a failed read isn't kept: the next page tries again
+        if (shop.entries.get(key) === entry) shop.entries.delete(key);
+      },
+    );
+    return { entry, value };
   };
   // a little past its time: this page gets the copy that is here
   if (hit && age < oldest) {
     perf.cache(key, "stale");
     if (!hit.next) {
-      const next = (hit.next = read());
-      keepAwake(next.value);
+      const { entry: next, value } = read();
+      hit.next = next;
+      keepAwake(value);
       // takes its place once it has arrived, unless a write emptied the cache meanwhile
-      next.value.then(
+      value.then(
         () => shop.entries.get(key) === hit && shop.entries.set(key, next),
         () => (hit.next = undefined),
       );
     }
-    return hit.value as Promise<T>;
+    return Promise.resolve(hit.data as T);
   }
   perf.cache(key, "miss");
-  const entry = read();
+  const { entry, value } = read();
   // per-person copies add up on a server that lives for days: past this many, start over
   if (shop.entries.size >= 2000) shop.entries.clear();
   shop.entries.set(key, entry);
-  return entry.value as Promise<T>;
+  return value;
 }
 
 /**
